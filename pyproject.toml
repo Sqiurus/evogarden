@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "evogarden"
+version = "0.1.0.dev0"
+description = "Genetic algorithms for hyperparameter optimization in scikit-learn."
+requires-python = ">=3.10"
+dependencies = ["deap>=1.4", "numpy>=1.24", "scikit-learn>=1.4", "scipy>=1.10"]
+
+[project.optional-dependencies]
+test = ["pynose>=1.5.6", "pinocchio>=0.5.1", "coverage>=7.10"]
+
+[tool.setuptools]
+packages = ["evogarden"]
+
