@@ -1,0 +1,2 @@
+pynose>=1.5.6
+pinocchio>=0.5.1
