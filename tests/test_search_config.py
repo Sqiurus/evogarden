@@ -1,20 +1,18 @@
-"""Acceptance tests for the four components of a search."""
+"""Acceptance tests for the search configuration."""
 
-from collections.abc import MutableMapping, MutableSequence, MutableSet
 from inspect import Parameter, get_annotations, getdoc, signature
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from nose.tools import assert_equal, assert_is, assert_is_not, assert_regex
+from nose.tools import assert_equal, assert_is, assert_raises_regex, assert_regex
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_squared_error
 from sklearn.model_selection import KFold
 
+import evogarden as eg
+
 
 class TestSearchConfig:
     def setUp(self):
-        from evogarden import SearchConfig
-
-        self.config_type = SearchConfig
         self.components = {
             "estimator": Ridge(),
             "search_space": {"alpha": [0.1, 1.0]},
@@ -23,24 +21,16 @@ class TestSearchConfig:
         }
 
     def test_preserves_the_four_named_components(self):
-        config = self.config_type(**self.components)
+        config = eg.SearchConfig(**self.components)
 
-        assert_is(config.estimator, self.components["estimator"])
-        assert_equal(config.search_space, {"alpha": [0.1, 1.0]})
-        assert_is(config.validation, self.components["validation"])
-        assert_is(config.fitness, self.components["fitness"])
-
-    def test_creation_does_not_train_the_estimator(self):
-        with patch.object(Ridge, "fit", autospec=True) as fit:
-            self.config_type(**self.components)
-
-        fit.assert_not_called()
+        for name, component in self.components.items():
+            assert_is(getattr(config, name), component)
 
     def test_each_component_has_a_type_or_a_documented_contract(self):
-        annotations = get_annotations(self.config_type)
-        parameters = signature(self.config_type).parameters
+        annotations = get_annotations(eg.SearchConfig)
+        parameters = signature(eg.SearchConfig).parameters
         docs = "\n".join(
-            getdoc(obj) or "" for obj in (self.config_type, self.config_type.__init__)
+            getdoc(obj) or "" for obj in (eg.SearchConfig, eg.SearchConfig.__init__)
         )
 
         for name in self.components:
@@ -54,24 +44,42 @@ class TestSearchConfig:
             )
 
     def test_instances_keep_their_own_search_spaces(self):
-        first = self.config_type(**self.components)
+        first = eg.SearchConfig(**self.components)
         other_components = self.components | {"search_space": {"alpha": [10.0]}}
-        second = self.config_type(**other_components)
+        second = eg.SearchConfig(**other_components)
 
         assert_equal(first.search_space, {"alpha": [0.1, 1.0]})
         assert_equal(second.search_space, {"alpha": [10.0]})
 
-    def test_mutable_defaults_are_not_shared_between_instances(self):
-        defaults = {
-            name
-            for name, param in signature(self.config_type).parameters.items()
-            if param.default is not Parameter.empty
-        }
-        required = {k: v for k, v in self.components.items() if k not in defaults}
-        first = self.config_type(**required)
-        second = self.config_type(**required)
+    def test_rejects_positional_arguments(self):
+        with assert_raises_regex(TypeError, "positional"):
+            eg.SearchConfig(*self.components.values())
 
-        for name in defaults:
-            value = getattr(first, name, None)
-            if isinstance(value, (MutableMapping, MutableSequence, MutableSet)):
-                assert_is_not(value, getattr(second, name), f"Shared default for {name}")
+    def test_identifies_each_missing_component(self):
+        for name in self.components:
+            remaining = self.components.copy()
+            del remaining[name]
+
+            with assert_raises_regex(TypeError, rf"required.*\b{name}\b"):
+                eg.SearchConfig(**remaining)
+
+    def test_rejects_none_for_each_component(self):
+        for name in self.components:
+            with assert_raises_regex(ValueError, rf"\b{name}\b.*\bNone\b"):
+                eg.SearchConfig(**(self.components | {name: None}))
+
+    def test_rejects_an_empty_search_space(self):
+        with assert_raises_regex(ValueError, r"search_space.*at least one parameter"):
+            eg.SearchConfig(**(self.components | {"search_space": {}}))
+
+    def test_creation_does_not_train_or_evaluate_candidates(self):
+        fitness = Mock(wraps=mean_squared_error)
+        with (
+            patch.object(Ridge, "fit", autospec=True) as fit,
+            patch.object(KFold, "split", autospec=True) as split,
+        ):
+            eg.SearchConfig(**(self.components | {"fitness": fitness}))
+
+        fit.assert_not_called()
+        split.assert_not_called()
+        fitness.assert_not_called()
