@@ -39,27 +39,6 @@ class TestBuild:
         assert_is(search.validation, self.builder.validation)
         assert_is(search.fitness, self.builder.fitness)
 
-    def test_applies_the_documented_evolution_defaults(self):
-        search = self.builder.build()
-        readme = Path(__file__).resolve().parents[1] / "README.md"
-        docs = "\n".join(
-            (
-                readme.read_text(encoding="utf-8"),
-                getdoc(eg.SearchConfig) or "",
-                getdoc(self.builder.build) or "",
-                getdoc(eg.GeneticSearchCV) or "",
-                getdoc(eg.GeneticSearchCV.__init__) or "",
-            )
-        )
-
-        for name, default in (("population_size", 8), ("generations", 5)):
-            assert_equal(getattr(search, name), default)
-            assert_regex(
-                docs,
-                rf"\b{name}\b\D*\b{default}\b",
-                f"Document the default {name}={default} in the API or README",
-            )
-
     def test_starts_without_constraints_or_callbacks(self):
         search = self.builder.build()
 

@@ -23,3 +23,17 @@ config = eg.SearchConfig(
 
 `SearchConfig` stores the supplied objects by reference without fitting the
 estimator or running a search.
+
+## Build a search
+
+```python
+search = config.build(random_state=42)
+```
+
+Each call returns a new `GeneticSearchCV` with its own copy of the search
+space, including nested candidate values. The estimator, validation splitter
+and fitness function are kept by reference.
+
+The defaults are `population_size=8` and `generations=5`. Constraints and
+callbacks start empty. Building a search stores `random_state` (default
+`None`) without drawing random numbers, fitting models or scoring candidates.
