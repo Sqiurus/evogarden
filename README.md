@@ -38,9 +38,15 @@ Each call returns a new `GeneticSearchCV` with its own copy of the search
 space, including nested candidate values. The estimator, validation splitter
 and fitness function are kept by reference.
 
-Constraints and callbacks start empty. Building a search stores `random_state`
-(default `None`) without drawing random numbers, fitting models or scoring
-candidates.
+Building a search stores `random_state` (default `None`) without drawing
+random numbers, fitting models or scoring candidates.
+
+Constraints and callbacks start empty. Use `config.with_constraints(constraints)`
+and `config.with_callbacks(callbacks)` to configure them before calling `build()`.
+Each method returns the same `SearchConfig` and replaces its collection in the
+supplied order. Pass `[]` to clear that collection. Editing the original lists
+later leaves the configuration unchanged. Neither configuring nor building a
+search runs the constraints or callbacks.
 
 ## Generate and mutate an individual
 

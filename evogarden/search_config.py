@@ -103,6 +103,8 @@ class SearchConfig(_SearchComponents):
     generations: int = field(default=GeneticSearchCV.generations, init=False)
     genome: object | None = field(default=None, init=False)
     algorithm: object | None = field(default=None, init=False)
+    constraints: tuple[Callable[..., object], ...] = field(default=(), init=False)
+    callbacks: tuple[Callable[..., object], ...] = field(default=(), init=False)
 
     def with_parameters(
         self, *, population_size: int, generations: int
@@ -129,6 +131,20 @@ class SearchConfig(_SearchComponents):
         self.algorithm = algorithm
         return self
 
+    def with_constraints(
+        self, constraints: Sequence[Callable[..., object]]
+    ) -> "SearchConfig":
+        """Replace candidate constraints. Pass an empty sequence to clear them."""
+        self.constraints = tuple(constraints)
+        return self
+
+    def with_callbacks(
+        self, callbacks: Sequence[Callable[..., object]]
+    ) -> "SearchConfig":
+        """Replace search callbacks. Pass an empty sequence to clear them."""
+        self.callbacks = tuple(callbacks)
+        return self
+
     def build(self, *, random_state: int | None = None) -> GeneticSearchCV:
         """Create a new search with its own copy of the search space.
 
@@ -145,5 +161,7 @@ class SearchConfig(_SearchComponents):
             generations=self.generations,
             genome=self.genome,
             algorithm=self.algorithm,
+            constraints=self.constraints,
+            callbacks=self.callbacks,
             random_state=random_state,
         )
