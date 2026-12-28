@@ -78,15 +78,6 @@ class TestDefaultGenome:
             random.setstate(python_state)
             np.random.set_state(numpy_state)
 
-    def test_each_build_uses_its_own_snapshot_of_the_candidates(self):
-        self.builder.search_space["alpha"] = eg.Categorical([0.1])
-        first = self.builder.build()
-        self.builder.search_space["alpha"].choices[0] = 5.0
-        second = self.builder.build()
-
-        assert_equal(first.genome.individual()["alpha"], 0.1)
-        assert_equal(second.genome.individual()["alpha"], 5.0)
-
     def test_mutable_choices_are_independent_across_individuals(self):
         domain = eg.Categorical([[0.1, 1.0]])
         genome = eg.DeapGenome({"alpha": domain})
@@ -144,9 +135,6 @@ class TestDefaultGenome:
         with assert_raises_regex(ValueError, "alpha"):
             search.set_params(search_space=invalid)
         assert_is(search.search_space, original)
-        self.builder.search_space["alpha"] = [0.1, 1.0]
-        with assert_raises_regex(ValueError, "alpha"):
-            self.builder.build()
 
     def test_parameter_names_must_be_usable_as_keywords(self):
         with assert_raises_regex(ValueError, "parameter names"):

@@ -123,20 +123,27 @@ Dimension = Categorical | Boolean | Integer | Real
 SearchSpace = Mapping[str, Dimension]
 
 
-def validate_search_space(search_space: SearchSpace) -> None:
-    """Require an explicit domain for every estimator parameter."""
+def validate_search_space(
+    search_space: SearchSpace, *, type_error: type[Exception] = ValueError
+) -> None:
+    """Require a nonempty mapping of parameter names to typed domains."""
     if search_space is None:
-        raise ValueError("search_space must not be None")
-    if not isinstance(search_space, Mapping) or not search_space:
+        raise type_error("search_space must not be None. Provide a mapping of domains.")
+    if not isinstance(search_space, Mapping):
+        raise type_error("search_space must be a mapping of parameter names to domains")
+    if not search_space:
         raise ValueError("search_space must contain at least one parameter")
     for name, domain in search_space.items():
         if not isinstance(name, str):
-            raise ValueError("parameter names must be strings")
+            raise type_error("search_space parameter names must be strings")
         if not isinstance(domain, Dimension):
-            raise ValueError(
+            raise type_error(
                 f"{name} requires a typed domain: Categorical, Boolean, "
                 "Integer, Real or LogReal"
             )
+        # A frozen Categorical can still hold a mutable list of choices.
+        if isinstance(domain, Categorical) and len(domain.choices) == 0:
+            raise ValueError(f"{name} requires at least one categorical choice")
 
 
 class _SpaceComponent:

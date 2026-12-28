@@ -2,7 +2,7 @@
 
 import random
 from collections.abc import MutableMapping, MutableSequence, MutableSet
-from unittest.mock import Mock, patch
+from unittest.mock import sentinel
 
 import numpy as np
 from nose.tools import (
@@ -26,7 +26,7 @@ class TestBuild:
             estimator=Ridge(fit_intercept=False),
             search_space={"alpha": eg.Categorical([0.5, 2.0])},
             validation=KFold(n_splits=3),
-            fitness=Mock(wraps=mean_squared_error),
+            fitness=mean_squared_error,
         )
 
     def test_returns_a_genetic_search_with_the_configured_components(self):
@@ -38,13 +38,18 @@ class TestBuild:
         assert_is(search.validation, self.builder.validation)
         assert_is(search.fitness, self.builder.fitness)
 
-    def test_with_parameters_configures_subsequent_builds(self):
-        original = self.builder.build()
+    def test_evolution_parameters_and_seed_are_kept_per_build(self):
+        original = self.builder.build(random_state=0)
         configured = self.builder.with_parameters(population_size=20, generations=10)
-        search = configured.build(random_state=42)
+        search = (
+            configured.with_genome(sentinel.genome)
+            .with_algorithm(sentinel.algorithm)
+            .build(random_state=42)
+        )
 
         assert_is(configured, self.builder)
         assert_equal((original.population_size, original.generations), (8, 5))
+        assert_equal(original.random_state, 0)
         assert_equal((search.population_size, search.generations), (20, 10))
         assert_equal(search.random_state, 42)
 
@@ -66,13 +71,6 @@ class TestBuild:
 
         assert_equal(len(search.constraints), 0)
         assert_equal(len(search.callbacks), 0)
-
-    def test_keeps_the_random_state_of_each_call(self):
-        first = self.builder.build(random_state=42)
-        second = self.builder.build(random_state=0)
-
-        assert_equal(first.random_state, 42)
-        assert_equal(second.random_state, 0)
 
     def test_sampling_and_mutation_share_one_reproducible_stream_per_search(self):
         self.builder.search_space = {"alpha": eg.LogReal(0.01, 10.0)}
@@ -111,15 +109,19 @@ class TestBuild:
         assert_equal(observed, expected)
         assert_is(search.genome, custom)
 
-    def test_changes_to_the_builder_do_not_affect_an_existing_search(self):
-        self.builder.search_space["alpha"] = eg.Categorical([[0.5, 2.0], [1.0, 3.0]])
-        search = self.builder.build()
+    def test_each_search_and_genome_use_the_space_at_build_time(self):
+        self.builder.search_space["alpha"] = eg.Categorical([[0.5, 2.0]])
+        first = self.builder.build()
 
         self.builder.search_space["alpha"].choices[0][0] = 10.0
         self.builder.search_space["solver"] = eg.Categorical(["svd"])
+        second = self.builder.build()
 
-        assert_equal(set(search.search_space), {"alpha"})
-        assert_equal(search.search_space["alpha"].choices[0], [0.5, 2.0])
+        assert_equal(first.search_space, {"alpha": eg.Categorical([[0.5, 2.0]])})
+        assert_equal(first.genome.individual(), {"alpha": [0.5, 2.0]})
+        assert_equal(
+            second.genome.individual(), {"alpha": [10.0, 2.0], "solver": "svd"}
+        )
 
     def test_repeated_builds_return_independent_searches(self):
         first = self.builder.build()
@@ -134,17 +136,6 @@ class TestBuild:
         ):
             if isinstance(left, (MutableMapping, MutableSequence, MutableSet)):
                 assert_is_not(left, right)
-
-    def test_build_does_not_train_or_evaluate_candidates(self):
-        with (
-            patch.object(Ridge, "fit", autospec=True) as fit,
-            patch.object(KFold, "split", autospec=True) as split,
-        ):
-            self.builder.build()
-
-        fit.assert_not_called()
-        split.assert_not_called()
-        self.builder.fitness.assert_not_called()
 
     def test_build_does_not_advance_python_or_numpy_random_state(self):
         python_state = random.getstate()

@@ -38,6 +38,19 @@ Each call returns a new `GeneticSearchCV` with its own copy of the search
 space, including nested candidate values. The estimator, validation splitter
 and fitness function are kept by reference.
 
+`build()` checks parameter names against `estimator.get_params(deep=True)`,
+including nested names such as `model__alpha`. It checks that the validation
+splitter has a callable `split` method, that constraints and callbacks are
+callable, and that `fitness` accepts `(y_true, y_pred)` when its signature is
+available. A supplied `DeapGenome` must use the same parameter names and
+produce only values allowed by the search space.
+
+Population size and generations must be positive integers. If you set DEAP's
+`cxpb` or `mutpb` with `functools.partial`, each probability must lie in
+`[0, 1]`. A failed build raises `TypeError` for incorrect types or `ValueError`
+for invalid values and combinations. You can correct the configuration and
+call `build()` again.
+
 Building a search stores `random_state` (default `None`) without drawing
 random numbers, fitting models or scoring candidates.
 

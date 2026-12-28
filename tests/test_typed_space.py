@@ -116,6 +116,7 @@ class TestTypedSpace:
             ("max_iter", 1),
             ("max_iter", 2.5),
             ("momentum", nan),
+            ("momentum", -1),
             ("momentum", 0.6),
             ("learning_rate_init", 0),
             ("learning_rate_init", 0.2),

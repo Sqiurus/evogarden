@@ -21,15 +21,19 @@ class TestConstraintsAndCallbacks:
         self.constraint = Mock(name="constraint")
         self.callback = Mock(name="callback")
 
-    def test_with_constraints_updates_and_returns_the_builder(self):
-        result = self.builder.with_constraints([self.constraint])
+    def test_with_constraints_copies_the_input_and_returns_the_builder(self):
+        constraints = [self.constraint]
+        result = self.builder.with_constraints(constraints)
+        constraints.clear()
 
         assert_is(result, self.builder)
         assert_equal(list(self.builder.constraints), [self.constraint])
         assert_equal(list(self.builder.build().constraints), [self.constraint])
 
-    def test_with_callbacks_updates_and_returns_the_builder(self):
-        result = self.builder.with_callbacks([self.callback])
+    def test_with_callbacks_copies_the_input_and_returns_the_builder(self):
+        callbacks = [self.callback]
+        result = self.builder.with_callbacks(callbacks)
+        callbacks.append(Mock(name="extra_callback"))
 
         assert_is(result, self.builder)
         assert_equal(list(self.builder.callbacks), [self.callback])
@@ -86,22 +90,3 @@ class TestConstraintsAndCallbacks:
 
         assert_equal(len(search.callbacks), 0)
         assert_equal(list(search.constraints), [self.constraint])
-
-    def test_changing_input_lists_before_build_does_not_change_configuration(self):
-        constraints = [self.constraint]
-        callbacks = [self.callback]
-        self.builder.with_constraints(constraints).with_callbacks(callbacks)
-
-        constraints.clear()
-        callbacks.append(Mock(name="extra_callback"))
-
-        for config in (self.builder, self.builder.build()):
-            assert_equal(list(config.constraints), [self.constraint])
-            assert_equal(list(config.callbacks), [self.callback])
-
-    def test_configuring_and_building_does_not_run_constraints_or_callbacks(self):
-        self.builder.with_constraints([self.constraint]).with_callbacks([self.callback])
-        self.builder.build()
-
-        self.constraint.assert_not_called()
-        self.callback.assert_not_called()

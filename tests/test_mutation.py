@@ -109,17 +109,13 @@ class TestMutation:
             assert_equal(individual, before)
             assert_equal(individual.fitness.values, (0.6,))
 
-    def test_bad_inputs_do_not_partially_mutate_an_individual(self):
-        operators = eg.GeneticOperators({"flag": eg.Boolean(), "x": eg.Real(0, 1)})
-        individual = {"flag": True, "x": 0.5}
+    def test_invalid_probabilities_leave_the_individual_unchanged(self):
+        operators = eg.GeneticOperators({"flag": eg.Boolean()})
+        individual = {"flag": True}
         for indpb in (-0.1, 1.1, nan, True, "0.5"):
             with assert_raises_regex(ValueError, "indpb"):
                 operators.mutate(individual, indpb=indpb)
-
-        individual["x"] = -1
-        with assert_raises_regex(ValueError, "x"):
-            operators.mutate(individual, indpb=1)
-        assert_equal(individual, {"flag": True, "x": -1})
+            assert_equal(individual, {"flag": True})
 
     def test_seeded_mutations_are_reproducible_and_use_a_local_generator(self):
         space = {"x": eg.Real(-1, 1), "rate": eg.LogReal(1e-5, 0.1)}

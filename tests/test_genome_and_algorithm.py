@@ -56,43 +56,21 @@ class TestGenomeAndAlgorithm:
         with assert_raises(TypeError):
             self.builder.with_algorithm(sentinel.algorithm, genome=sentinel.genome)
 
-    def test_the_genome_is_not_written_into_the_algorithm(self):
-        algorithm = SimpleNamespace(name="eaSimple")
-        self.builder.with_algorithm(algorithm).with_genome(sentinel.genome)
-        search = self.builder.build()
+    def test_both_configuration_orders_leave_the_algorithm_unchanged(self):
+        for genome_first in (True, False):
+            builder = _make_builder()
+            algorithm = SimpleNamespace(name="eaSimple")
+            if genome_first:
+                builder.with_genome(sentinel.genome).with_algorithm(algorithm)
+            else:
+                builder.with_algorithm(algorithm).with_genome(sentinel.genome)
 
-        assert_is(search.genome, sentinel.genome)
-        for component in (algorithm, self.builder.algorithm, search.algorithm):
-            assert_equal(component, SimpleNamespace(name="eaSimple"))
+            search = builder.build()
 
-    def test_both_orders_build_the_same_genome_and_algorithm(self):
-        genome_first = (
-            self.builder.with_genome(sentinel.genome)
-            .with_algorithm(SimpleNamespace(name="eaSimple"))
-            .build()
-        )
-        algorithm_first = (
-            _make_builder()
-            .with_algorithm(SimpleNamespace(name="eaSimple"))
-            .with_genome(sentinel.genome)
-            .build()
-        )
-
-        for search in (genome_first, algorithm_first):
             assert_is(search.genome, sentinel.genome)
-            assert_equal(search.algorithm, SimpleNamespace(name="eaSimple"))
-
-    def test_build_preserves_the_evolution_parameters_and_seed(self):
-        search = (
-            self.builder.with_parameters(population_size=20, generations=10)
-            .with_genome(sentinel.genome)
-            .with_algorithm(sentinel.algorithm)
-            .build(random_state=42)
-        )
-
-        assert_equal(search.population_size, 20)
-        assert_equal(search.generations, 10)
-        assert_equal(search.random_state, 42)
+            assert_is(builder.algorithm, algorithm)
+            assert_is(search.algorithm, algorithm)
+            assert_equal(algorithm, SimpleNamespace(name="eaSimple"))
 
     def test_reconfiguring_the_builder_leaves_previous_searches_unchanged(self):
         first = (
