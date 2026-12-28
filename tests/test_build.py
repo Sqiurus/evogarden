@@ -12,6 +12,7 @@ from nose.tools import (
     assert_is_not,
     assert_raises_regex,
 )
+from sklearn.base import clone
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_squared_error
 from sklearn.model_selection import KFold
@@ -23,7 +24,7 @@ class TestBuild:
     def setUp(self):
         self.builder = eg.SearchConfig(
             estimator=Ridge(fit_intercept=False),
-            search_space={"alpha": [0.5, 2.0]},
+            search_space={"alpha": eg.Categorical([0.5, 2.0])},
             validation=KFold(n_splits=3),
             fitness=Mock(wraps=mean_squared_error),
         )
@@ -33,7 +34,7 @@ class TestBuild:
 
         assert_is_instance(search, eg.GeneticSearchCV)
         assert_is(search.estimator, self.builder.estimator)
-        assert_equal(list(search.search_space["alpha"]), [0.5, 2.0])
+        assert_equal(search.search_space["alpha"], eg.Categorical([0.5, 2.0]))
         assert_is(search.validation, self.builder.validation)
         assert_is(search.fitness, self.builder.fitness)
 
@@ -73,14 +74,52 @@ class TestBuild:
         assert_equal(first.random_state, 42)
         assert_equal(second.random_state, 0)
 
+    def test_sampling_and_mutation_share_one_reproducible_stream_per_search(self):
+        self.builder.search_space = {"alpha": eg.LogReal(0.01, 10.0)}
+        search = self.builder.build(random_state=42)
+        other = clone(search)
+        assert_is_instance(search.operators, eg.GeneticOperators)
+        assert_is_not(search.operators, other.operators)
+
+        rng = random.Random(42)
+        genome = eg.DeapGenome(search.search_space, random_state=rng)
+        operators = eg.GeneticOperators(search.search_space, random_state=rng)
+        for _ in range(5):
+            expected = genome.individual()
+            operators.mutate(expected)
+            for current in (search, other):
+                individual = current.genome.individual()
+                current.operators.mutate(individual)
+                assert_equal(individual, expected)
+
+    def test_operators_follow_the_space_and_seed_independently_of_custom_genomes(self):
+        search = self.builder.build(random_state=42)
+        operators = search.operators
+        custom = object()
+        search.set_params(genome=custom)
+        assert_is(search.operators, operators)
+
+        space = {"alpha": eg.Real(0.1, 2.0)}
+        search.set_params(search_space=space)
+        search.operators.mutate({"alpha": 0.7})
+        search.set_params(random_state=7)
+        observed = {"alpha": 0.7}
+        expected = observed.copy()
+        search.operators.mutate(observed)
+        eg.GeneticOperators(space, random_state=7).mutate(expected)
+
+        assert_equal(observed, expected)
+        assert_is(search.genome, custom)
+
     def test_changes_to_the_builder_do_not_affect_an_existing_search(self):
+        self.builder.search_space["alpha"] = eg.Categorical([[0.5, 2.0], [1.0, 3.0]])
         search = self.builder.build()
 
-        self.builder.search_space["alpha"].append(10.0)
-        self.builder.search_space["solver"] = ["svd"]
+        self.builder.search_space["alpha"].choices[0][0] = 10.0
+        self.builder.search_space["solver"] = eg.Categorical(["svd"])
 
         assert_equal(set(search.search_space), {"alpha"})
-        assert_equal(list(search.search_space["alpha"]), [0.5, 2.0])
+        assert_equal(search.search_space["alpha"].choices[0], [0.5, 2.0])
 
     def test_repeated_builds_return_independent_searches(self):
         first = self.builder.build()
@@ -89,7 +128,7 @@ class TestBuild:
         assert_is_not(first, second)
         for left, right in (
             (first.search_space, second.search_space),
-            (first.search_space["alpha"], second.search_space["alpha"]),
+            (first.search_space["alpha"].choices, second.search_space["alpha"].choices),
             (first.constraints, second.constraints),
             (first.callbacks, second.callbacks),
         ):

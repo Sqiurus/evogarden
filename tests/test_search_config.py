@@ -15,7 +15,7 @@ class TestSearchConfig:
     def setUp(self):
         self.components = {
             "estimator": Ridge(),
-            "search_space": {"alpha": [0.1, 1.0]},
+            "search_space": {"alpha": eg.Categorical([0.1, 1.0])},
             "validation": KFold(n_splits=3),
             "fitness": mean_squared_error,
         }
@@ -45,11 +45,11 @@ class TestSearchConfig:
 
     def test_instances_keep_their_own_search_spaces(self):
         first = eg.SearchConfig(**self.components)
-        other_components = self.components | {"search_space": {"alpha": [10.0]}}
+        other_components = self.components | {"search_space": {"alpha": eg.Real(1, 10)}}
         second = eg.SearchConfig(**other_components)
 
-        assert_equal(first.search_space, {"alpha": [0.1, 1.0]})
-        assert_equal(second.search_space, {"alpha": [10.0]})
+        assert_equal(first.search_space, {"alpha": eg.Categorical([0.1, 1.0])})
+        assert_equal(second.search_space, {"alpha": eg.Real(1, 10)})
 
     def test_rejects_positional_arguments(self):
         with assert_raises_regex(TypeError, "positional"):
@@ -71,6 +71,11 @@ class TestSearchConfig:
     def test_rejects_an_empty_search_space(self):
         with assert_raises_regex(ValueError, r"search_space.*at least one parameter"):
             eg.SearchConfig(**(self.components | {"search_space": {}}))
+
+    def test_identifies_a_parameter_without_an_explicit_domain(self):
+        space = {"fit_intercept": eg.Boolean(), "alpha": [0.1, 1.0]}
+        with assert_raises_regex(ValueError, "alpha"):
+            eg.SearchConfig(**(self.components | {"search_space": space}))
 
     def test_creation_does_not_train_or_evaluate_candidates(self):
         fitness = Mock(wraps=mean_squared_error)

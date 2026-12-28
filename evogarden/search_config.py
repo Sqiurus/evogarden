@@ -4,12 +4,15 @@ from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from numbers import Integral
+from random import Random
 
 from numpy.typing import ArrayLike
 from sklearn.base import BaseEstimator
 from sklearn.model_selection import BaseCrossValidator
 
-from .genome import DeapGenome, SearchSpace
+from .genetic_operators import GeneticOperators
+from .genome import DeapGenome
+from .space import SearchSpace, validate_search_space
 
 Fitness = Callable[[ArrayLike, ArrayLike], float]
 
@@ -26,10 +29,7 @@ class _SearchComponents:
     def __post_init__(self) -> None:
         if self.estimator is None:
             raise ValueError("estimator must not be None")
-        if self.search_space is None:
-            raise ValueError("search_space must not be None")
-        if not self.search_space:
-            raise ValueError("search_space must contain at least one parameter")
+        validate_search_space(self.search_space)
         if self.validation is None:
             raise ValueError("validation must not be None")
         if self.fitness is None:
@@ -51,15 +51,22 @@ class GeneticSearchCV(_SearchComponents, BaseEstimator):
     constraints: Sequence[Callable[..., object]] = ()
     callbacks: Sequence[Callable[..., object]] = ()
     random_state: int | None = None
+    operators: GeneticOperators = field(init=False)
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        self._configure_operators()
         self._resolve_genome()
+
+    def _configure_operators(self) -> None:
+        """Share one local random stream across sampling and variation."""
+        self._rng = Random(self.random_state)
+        self.operators = GeneticOperators(self.search_space, random_state=self._rng)
 
     def _resolve_genome(self) -> None:
         self._automatic_genome = self.genome is None
         if self._automatic_genome:
-            self.genome = DeapGenome(self.search_space, random_state=self.random_state)
+            self.genome = DeapGenome(self.search_space, random_state=self._rng)
 
     def get_params(self, deep: bool = True) -> dict[str, object]:
         """Keep the automatic choice when scikit-learn clones this search."""
@@ -69,10 +76,15 @@ class GeneticSearchCV(_SearchComponents, BaseEstimator):
         return params
 
     def set_params(self, **params) -> "GeneticSearchCV":
-        """Refresh the automatic genome when its space or seed changes."""
-        if self._automatic_genome and params.keys() & {"search_space", "random_state"}:
+        """Keep the operators and automatic genome in sync with the search."""
+        if "search_space" in params:
+            validate_search_space(params["search_space"])
+        refresh = "search_space" in params or "random_state" in params
+        if self._automatic_genome and refresh:
             params.setdefault("genome", None)
         super().set_params(**params)
+        if refresh:
+            self._configure_operators()
         if "genome" in params:
             self._resolve_genome()
         return self
@@ -82,7 +94,7 @@ class GeneticSearchCV(_SearchComponents, BaseEstimator):
 class SearchConfig(_SearchComponents):
     """Validate and store the four components without starting a search.
 
-    The search space maps estimator parameters to candidate values.
+    The search space assigns a typed domain to each estimator parameter.
     Validation supplies train/test splits, and fitness scores predictions
     against true targets.
     """
@@ -108,7 +120,7 @@ class SearchConfig(_SearchComponents):
         return self
 
     def with_genome(self, genome: object | None = None) -> "SearchConfig":
-        """Override the default DEAP encoding or omit the argument to restore it."""
+        """Override the default DEAP genome or omit the argument to restore it."""
         self.genome = genome
         return self
 

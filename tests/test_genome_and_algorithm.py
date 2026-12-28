@@ -14,7 +14,7 @@ import evogarden as eg
 def _make_builder():
     return eg.SearchConfig(
         estimator=Ridge(),
-        search_space={"alpha": [0.1, 1.0]},
+        search_space={"alpha": eg.LogReal(0.1, 1.0)},
         validation=KFold(n_splits=3),
         fitness=mean_squared_error,
     )

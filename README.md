@@ -3,8 +3,9 @@ Genetic algorithms for hyperparameter optimization in scikit-learn.
 
 ## Configure a search
 
-Pass all four components to `SearchConfig` by name and include at least
-one parameter in the search space.
+Pass all four components to `SearchConfig` by name. Include at least one
+estimator parameter and give each parameter a typed domain. Wrap a fixed
+list of choices in `Categorical`. Bare lists are rejected.
 
 ```python
 from sklearn.linear_model import Ridge
@@ -15,7 +16,10 @@ import evogarden as eg
 
 config = eg.SearchConfig(
     estimator=Ridge(),
-    search_space={"alpha": [0.01, 0.1, 1.0, 10.0], "fit_intercept": [True, False]},
+    search_space={
+        "alpha": eg.Categorical([0.01, 0.1, 1.0, 10.0]),
+        "fit_intercept": eg.Boolean(),
+    },
     validation=KFold(n_splits=3),
     fitness=mean_squared_error,
 )
@@ -38,36 +42,80 @@ Constraints and callbacks start empty. Building a search stores `random_state`
 (default `None`) without drawing random numbers, fitting models or scoring
 candidates.
 
-## Use the default DEAP genome
+## Generate and mutate an individual
 
-Omit `with_genome()` to derive a `DeapGenome` from the search space. Each
-parameter contributes one integer gene in mapping order. A gene is a
-zero-based index into that parameter's nonempty sequence of candidates.
-For the space above, `[2, 1]` selects the third alpha and the second intercept
-option.
+Omit `with_genome()` to derive a `DeapGenome` from the search space.
+`build()` also configures `search.operators`, an instance of
+`GeneticOperators` that uses the same domains and local random generator.
+Each individual is a dictionary of parameter names and actual values.
+Pass it directly to an estimator constructor or to `set_params()`.
 
 ```python
-individual = search.genome.encode({"alpha": 1.0, "fit_intercept": False})
-assert individual == [2, 1]
-assert search.genome.decode(individual) == {"alpha": 1.0, "fit_intercept": False}
+individual = search.genome.individual()
+model = Ridge(**individual)
+assert model.alpha == individual["alpha"]
+assert not individual.fitness.valid
 
-candidate = search.genome.individual()
-params = search.genome.decode(candidate)
+search.operators.mutate(individual, indpb=0.5)
+model.set_params(**individual)
 ```
 
-Building a search prepares the encoding without enumerating combinations.
-`individual()` uses DEAP's `tools.initCycle` to sample one index per parameter
-uniformly. Each search has a local generator seeded by `random_state`.
-`encode()` uses the first matching candidate when values repeat.
+Building a search does not enumerate combinations. Each call to
+`individual()` samples one value per parameter. Set `random_state` when
+building the search to reproduce a sequence of samples and mutations.
 
-Each individual has its own unevaluated DEAP fitness. Its single score uses
+Each individual stores its DEAP fitness in a separate `.fitness` attribute,
+so `**individual` passes only estimator parameters. Its single score uses
 the higher-is-better convention. For a loss such as mean squared error,
 assign the negative loss when scoring individuals manually.
 
 Use `config.with_genome(custom_genome)` to supply your own representation by
-reference. Call `config.with_genome()` to restore automatic encoding for
+reference. Call `config.with_genome()` to restore the default genome for
 future builds. To change an existing search's space or seed, use
-`search.set_params(...)` so the automatic genome is rebuilt.
+`search.set_params(...)` to refresh the automatic genome and operators.
+
+## Choose how each parameter varies
+
+You can also construct `DeapGenome` and `GeneticOperators` directly from
+the same space. Each domain samples uniformly on its own scale. For example,
+`LogReal(1e-5, 1e-1)` gives each power-of-ten interval equal probability.
+
+```python
+from sklearn.neural_network import MLPRegressor
+
+import evogarden as eg
+
+space = {
+    "activation": eg.Categorical(["relu", "tanh", "logistic"]),
+    "early_stopping": eg.Boolean(),
+    "max_iter": eg.Integer(100, 500),
+    "beta_1": eg.Real(0.8, 0.99),
+    "learning_rate_init": eg.LogReal(1e-5, 1e-1),
+}
+genome = eg.DeapGenome(space, random_state=42)
+operators = eg.GeneticOperators(space, random_state=7)
+individual = genome.individual()
+operators.mutate(individual, indpb=0.3)
+model = MLPRegressor(**individual)
+```
+
+| Domain | Stored value | Mutation when selected |
+| --- | --- | --- |
+| `Categorical(choices)` | One of the supplied choices | Choose uniformly among alternatives. A single choice stays fixed. |
+| `Boolean()` | `True` or `False` | Switch to the other value. |
+| `Integer(low, high)` | Integer, both bounds inclusive | Step by −1 or +1 with equal probability. Stay put if the step crosses a bound. |
+| `Real(low, high)` | Float in the interval | Add Gaussian noise and reflect at the bounds. |
+| `LogReal(low, high)` | Positive float in the original units | Apply the Gaussian rule in natural log space and convert back. |
+
+Gaussian steps have a standard deviation of 10% of the interval width on
+the sampling scale. `mutate()` selects each parameter independently with probability
+`indpb`, defaulting to `1 / len(individual)`. It updates the individual in
+place, invalidates its fitness if any value changed, and returns the DEAP
+tuple `(individual,)`.
+
+DEAP operators that use integer positions or slices, such as `cxTwoPoint`,
+cannot operate directly on these dictionaries. Use `search.operators.mutate`
+for mutation and choose crossover operators that work with parameter names.
 
 ## Set the population size and number of generations
 
