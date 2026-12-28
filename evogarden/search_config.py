@@ -3,7 +3,6 @@
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
-from numbers import Integral
 from random import Random
 
 from numpy.typing import ArrayLike
@@ -12,7 +11,7 @@ from sklearn.model_selection import BaseCrossValidator
 
 from .genetic_operators import GeneticOperators
 from .genome import DeapGenome
-from .space import SearchSpace, validate_search_space
+from .space import SearchSpace, _is_integer, validate_search_space
 
 Fitness = Callable[[ArrayLike, ArrayLike], float]
 
@@ -114,7 +113,7 @@ class SearchConfig(_SearchComponents):
             ("population_size", population_size),
             ("generations", generations),
         ):
-            if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
+            if not _is_integer(value) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
 
         self.population_size = population_size

@@ -3,8 +3,7 @@
 from collections.abc import Sequence
 from copy import copy, deepcopy
 from math import isnan, log
-from numbers import Integral, Real as RealNumber
-from random import Random
+from numbers import Real as RealNumber
 from types import FunctionType
 from typing import TypeVar
 
@@ -17,24 +16,15 @@ from .space import (
     Integer,
     LogReal,
     Real,
-    SearchSpace,
-    validate_search_space,
+    _SpaceComponent,
+    _is_integer,
 )
 
 _IndividualT = TypeVar("_IndividualT", bound=dict[str, object])
 
 
-class GeneticOperators:
+class GeneticOperators(_SpaceComponent):
     """Apply genetic operators to dictionaries of estimator parameters."""
-
-    def __init__(
-        self, search_space: SearchSpace, *, random_state: int | Random | None = None
-    ) -> None:
-        validate_search_space(search_space)
-        self._domains = dict(search_space)
-        self._rng = (
-            random_state if isinstance(random_state, Random) else Random(random_state)
-        )
 
     def select(
         self, population: Sequence[_IndividualT], k: int, tournsize: int = 3
@@ -44,13 +34,9 @@ class GeneticOperators:
         Each tournament returns the best DEAP fitness among tournsize draws.
         An individual may win more than once. All candidates must be evaluated.
         """
-        if isinstance(k, bool) or not isinstance(k, Integral) or k < 0:
+        if not _is_integer(k) or k < 0:
             raise ValueError("k must be a non-negative integer")
-        if (
-            isinstance(tournsize, bool)
-            or not isinstance(tournsize, Integral)
-            or tournsize < 1
-        ):
+        if not _is_integer(tournsize) or tournsize < 1:
             raise ValueError("tournsize must be a positive integer")
         if k == 0:
             return []
@@ -86,18 +72,18 @@ class GeneticOperators:
         left = [parent1[name] for name in self._domains]
         right = [parent2[name] for name in self._domains]
         crossover = self._local_operator(tools.cxUniform)
-        left, right = crossover(left, right, indpb)
+        crossover(left, right, indpb)
         return self._child(parent1, left), self._child(parent2, right)
 
     def _child(self, parent: _IndividualT, genes: list[object]) -> _IndividualT:
         """Copy each child separately, including its fitness and mutable genes."""
-        child = copy(parent)
-        child.update(zip(self._domains, genes))
-        child = deepcopy(child)
+        inherited = copy(parent)
+        inherited.update(zip(self._domains, genes))
+        child = deepcopy(inherited)
         # Estimators can interpret 1 as a count and 1.0 as a fraction.
         if hasattr(child, "fitness") and any(
             type(parent[name]) is not type(gene) or parent[name] != gene
-            for name, gene in zip(self._domains, genes)
+            for name, gene in inherited.items()
         ):
             del child.fitness.values
         return child
@@ -117,8 +103,9 @@ class GeneticOperators:
 
         changed = False
         for name, domain in self._domains.items():
-            value = self._mutate_value(domain, individual[name], indpb)
-            if value is not individual[name] and value != individual[name]:
+            original = individual[name]
+            value = self._mutate_value(domain, original, indpb)
+            if value is not original and value != original:
                 individual[name] = value
                 changed = True
         if changed and hasattr(individual, "fitness"):
@@ -158,8 +145,9 @@ class GeneticOperators:
         ):
             raise ValueError("parameter names must match the search space")
         for name, domain in self._domains.items():
-            if not domain.contains(individual[name]):
-                raise ValueError(f"invalid value for {name}: {individual[name]!r}")
+            value = individual[name]
+            if not domain.contains(value):
+                raise ValueError(f"invalid value for {name}: {value!r}")
 
     def _mutate_value(self, domain: Dimension, value: object, indpb: float) -> object:
         match domain:
@@ -184,7 +172,8 @@ class GeneticOperators:
     def _gaussian_step(self, value: float, domain: Real, indpb: float) -> float:
         """Apply DEAP's Gaussian mutation and reflect at the unit interval bounds."""
         low, high, x = domain.low, domain.high, value
-        if isinstance(domain, LogReal):
+        logarithmic = isinstance(domain, LogReal)
+        if logarithmic:
             low, high, x = log(low), log(high), log(x)
         width = high - low
         position = (x - low) / width
@@ -194,4 +183,4 @@ class GeneticOperators:
             return value  # Avoid rounding changes to an unmutated gene.
         position = mutant[0] % 2
         result = min(high, low + width * min(position, 2 - position))
-        return domain._exp(result) if isinstance(domain, LogReal) else result
+        return domain._exp(result) if logarithmic else result

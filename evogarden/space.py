@@ -119,7 +119,7 @@ class LogReal(Real):
         return min(self.high, max(self.low, exp(value)))
 
 
-Dimension = Categorical | Boolean | Integer | Real | LogReal
+Dimension = Categorical | Boolean | Integer | Real
 SearchSpace = Mapping[str, Dimension]
 
 
@@ -137,3 +137,16 @@ def validate_search_space(search_space: SearchSpace) -> None:
                 f"{name} requires a typed domain: Categorical, Boolean, "
                 "Integer, Real or LogReal"
             )
+
+
+class _SpaceComponent:
+    """Bind a genome or its operators to typed domains and a random stream."""
+
+    def __init__(
+        self, search_space: SearchSpace, *, random_state: int | Random | None = None
+    ) -> None:
+        validate_search_space(search_space)
+        self._domains = dict(search_space)
+        self._rng = (
+            random_state if isinstance(random_state, Random) else Random(random_state)
+        )

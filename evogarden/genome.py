@@ -1,11 +1,10 @@
 """DEAP individuals for mixed hyperparameter search spaces."""
 
 from collections.abc import Iterable
-from random import Random
 
 from deap import base
 
-from .space import SearchSpace, validate_search_space
+from .space import _SpaceComponent
 
 
 class _Score(base.Fitness):
@@ -22,17 +21,8 @@ class _Individual(dict[str, object]):
         self.fitness = _Score()
 
 
-class DeapGenome:
+class DeapGenome(_SpaceComponent):
     """Sample DEAP individuals directly from typed hyperparameter domains."""
-
-    def __init__(
-        self, search_space: SearchSpace, *, random_state: int | Random | None = None
-    ) -> None:
-        validate_search_space(search_space)
-        self._rng = (
-            random_state if isinstance(random_state, Random) else Random(random_state)
-        )
-        self._domains = dict(search_space)
 
     def individual(self) -> _Individual:
         """Draw a DEAP individual ready to pass to set_params(**individual)."""
