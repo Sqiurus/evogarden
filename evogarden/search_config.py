@@ -1,6 +1,6 @@
 """Configure and build a genetic hyperparameter search."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from numbers import Integral
@@ -9,7 +9,8 @@ from numpy.typing import ArrayLike
 from sklearn.base import BaseEstimator
 from sklearn.model_selection import BaseCrossValidator
 
-SearchSpace = Mapping[str, Sequence[object]]
+from .genome import DeapGenome, SearchSpace
+
 Fitness = Callable[[ArrayLike, ArrayLike], float]
 
 
@@ -51,6 +52,31 @@ class GeneticSearchCV(_SearchComponents, BaseEstimator):
     callbacks: Sequence[Callable[..., object]] = ()
     random_state: int | None = None
 
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self._resolve_genome()
+
+    def _resolve_genome(self) -> None:
+        self._automatic_genome = self.genome is None
+        if self._automatic_genome:
+            self.genome = DeapGenome(self.search_space, random_state=self.random_state)
+
+    def get_params(self, deep: bool = True) -> dict[str, object]:
+        """Keep the automatic choice when scikit-learn clones this search."""
+        params = super().get_params(deep=deep)
+        if self._automatic_genome:
+            params["genome"] = None
+        return params
+
+    def set_params(self, **params) -> "GeneticSearchCV":
+        """Refresh the automatic genome when its space or seed changes."""
+        if self._automatic_genome and params.keys() & {"search_space", "random_state"}:
+            params.setdefault("genome", None)
+        super().set_params(**params)
+        if "genome" in params:
+            self._resolve_genome()
+        return self
+
 
 @dataclass(kw_only=True)
 class SearchConfig(_SearchComponents):
@@ -81,8 +107,8 @@ class SearchConfig(_SearchComponents):
         self.generations = generations
         return self
 
-    def with_genome(self, genome: object) -> "SearchConfig":
-        """Set the genome for future builds and return this builder."""
+    def with_genome(self, genome: object | None = None) -> "SearchConfig":
+        """Override the default DEAP encoding or omit the argument to restore it."""
         self.genome = genome
         return self
 
@@ -94,10 +120,9 @@ class SearchConfig(_SearchComponents):
     def build(self, *, random_state: int | None = None) -> GeneticSearchCV:
         """Create a new search with its own copy of the search space.
 
-        The estimator, validation splitter, fitness function, genome and
-        algorithm are kept by reference. Replacing a component on the builder
-        only affects future builds. The seed is stored without drawing any
-        random numbers.
+        Each search gets a fresh DEAP genome derived from its search space
+        unless a custom genome was supplied. Custom components are kept by
+        reference. Building does not sample individuals or evaluate candidates.
         """
         return GeneticSearchCV(
             estimator=self.estimator,
