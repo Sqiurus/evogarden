@@ -14,12 +14,21 @@ def _is_integer(value: object) -> bool:
     return isinstance(value, Integral) and not isinstance(value, bool)
 
 
+def _is_real(value: object) -> bool:
+    return isinstance(value, RealNumber) and not isinstance(value, bool)
+
+
 def _is_finite_real(value: object) -> bool:
-    return (
-        isinstance(value, RealNumber)
-        and not isinstance(value, bool)
-        and isfinite(value)
-    )
+    return _is_real(value) and isfinite(value)
+
+
+def _validate_probability(
+    name: str, value: float, *, type_error: type[Exception] = ValueError
+) -> None:
+    if not _is_real(value):
+        raise type_error(f"{name} must be a real number between 0 and 1")
+    if not 0 <= value <= 1:
+        raise ValueError(f"{name} must be between 0 and 1 inclusive")
 
 
 @dataclass(frozen=True)
@@ -29,13 +38,14 @@ class Categorical:
     choices: Sequence[object]
 
     def __post_init__(self) -> None:
-        if (
-            isinstance(self.choices, (str, bytes))
-            or not isinstance(self.choices, (Sequence, ndarray))
-            or (isinstance(self.choices, ndarray) and self.choices.ndim == 0)
-        ):
+        choices = self.choices
+        is_array = isinstance(choices, ndarray) and choices.ndim > 0
+        is_sequence = isinstance(choices, Sequence) and not isinstance(
+            choices, (str, bytes)
+        )
+        if not (is_sequence or is_array):
             raise ValueError("expected a sequence of candidates")
-        if len(self.choices) == 0:
+        if len(choices) == 0:
             raise ValueError("expected at least one candidate")
 
     def sample(self, rng: Random) -> object:
@@ -64,11 +74,8 @@ class Integer:
     high: int
 
     def __post_init__(self) -> None:
-        if (
-            not _is_integer(self.low)
-            or not _is_integer(self.high)
-            or self.low > self.high
-        ):
+        integer_bounds = _is_integer(self.low) and _is_integer(self.high)
+        if not integer_bounds or self.low > self.high:
             raise ValueError("Integer requires integer bounds with low <= high")
         # Use Python integers for interval arithmetic, including NumPy bounds.
         object.__setattr__(self, "low", int(self.low))
@@ -121,6 +128,27 @@ class LogReal(Real):
 
 Dimension = Categorical | Boolean | Integer | Real
 SearchSpace = Mapping[str, Dimension]
+
+
+def _domain_is_subset(source: Dimension, target: Dimension) -> bool:
+    """Can the operators accept every value drawn from the source domain?"""
+    if source is target:
+        return True
+    if isinstance(source, Categorical):
+        values = source.choices
+    elif isinstance(source, Boolean):
+        values = (False, True)
+    elif isinstance(target, Categorical):
+        # Only enumerate integers if the list could hold the entire interval.
+        if not isinstance(source, Integer):
+            return False
+        if source.high - source.low + 1 > len(target.choices):
+            return False
+        values = range(source.low, source.high + 1)
+    else:
+        # For two intervals it suffices to check the endpoints.
+        values = (source.low, source.high)
+    return len(values) > 0 and all(target.contains(value) for value in values)
 
 
 def validate_search_space(
