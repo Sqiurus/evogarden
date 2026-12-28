@@ -2,7 +2,8 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from numbers import Integral
 
 from numpy.typing import ArrayLike
 from sklearn.base import BaseEstimator
@@ -44,6 +45,8 @@ class GeneticSearchCV(_SearchComponents, BaseEstimator):
 
     population_size: int = 8
     generations: int = 5
+    genome: object | None = None
+    algorithm: object | None = None
     constraints: Sequence[Callable[..., object]] = ()
     callbacks: Sequence[Callable[..., object]] = ()
     random_state: int | None = None
@@ -58,16 +61,52 @@ class SearchConfig(_SearchComponents):
     against true targets.
     """
 
+    population_size: int = field(default=GeneticSearchCV.population_size, init=False)
+    generations: int = field(default=GeneticSearchCV.generations, init=False)
+    genome: object | None = field(default=None, init=False)
+    algorithm: object | None = field(default=None, init=False)
+
+    def with_parameters(
+        self, *, population_size: int, generations: int
+    ) -> "SearchConfig":
+        """Set both positive integer counts for future builds and return self."""
+        for name, value in (
+            ("population_size", population_size),
+            ("generations", generations),
+        ):
+            if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+
+        self.population_size = population_size
+        self.generations = generations
+        return self
+
+    def with_genome(self, genome: object) -> "SearchConfig":
+        """Set the genome for future builds and return this builder."""
+        self.genome = genome
+        return self
+
+    def with_algorithm(self, algorithm: object) -> "SearchConfig":
+        """Set the evolutionary algorithm without changing the genome."""
+        self.algorithm = algorithm
+        return self
+
     def build(self, *, random_state: int | None = None) -> GeneticSearchCV:
         """Create a new search with its own copy of the search space.
 
-        The estimator, validation splitter and fitness function are kept by
-        reference. The seed is stored without drawing any random numbers.
+        The estimator, validation splitter, fitness function, genome and
+        algorithm are kept by reference. Replacing a component on the builder
+        only affects future builds. The seed is stored without drawing any
+        random numbers.
         """
         return GeneticSearchCV(
             estimator=self.estimator,
             search_space=deepcopy(dict(self.search_space)),
             validation=self.validation,
             fitness=self.fitness,
+            population_size=self.population_size,
+            generations=self.generations,
+            genome=self.genome,
+            algorithm=self.algorithm,
             random_state=random_state,
         )

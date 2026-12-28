@@ -2,8 +2,6 @@
 
 import random
 from collections.abc import MutableMapping, MutableSequence, MutableSet
-from inspect import getdoc
-from pathlib import Path
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -12,7 +10,7 @@ from nose.tools import (
     assert_is,
     assert_is_instance,
     assert_is_not,
-    assert_regex,
+    assert_raises_regex,
 )
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_squared_error
@@ -38,6 +36,29 @@ class TestBuild:
         assert_equal(list(search.search_space["alpha"]), [0.5, 2.0])
         assert_is(search.validation, self.builder.validation)
         assert_is(search.fitness, self.builder.fitness)
+
+    def test_with_parameters_configures_subsequent_builds(self):
+        original = self.builder.build()
+        configured = self.builder.with_parameters(population_size=20, generations=10)
+        search = configured.build(random_state=42)
+
+        assert_is(configured, self.builder)
+        assert_equal((original.population_size, original.generations), (8, 5))
+        assert_equal((search.population_size, search.generations), (20, 10))
+        assert_equal(search.random_state, 42)
+
+    def test_with_parameters_rejects_invalid_counts_without_partial_updates(self):
+        self.builder.with_parameters(population_size=20, generations=10)
+
+        for name in ("population_size", "generations"):
+            for invalid in (0, -1, 1.5, True, None):
+                parameters = {"population_size": 12, "generations": 3}
+                parameters[name] = invalid
+                with assert_raises_regex(ValueError, name):
+                    self.builder.with_parameters(**parameters)
+
+        search = self.builder.build()
+        assert_equal((search.population_size, search.generations), (20, 10))
 
     def test_starts_without_constraints_or_callbacks(self):
         search = self.builder.build()

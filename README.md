@@ -34,6 +34,18 @@ Each call returns a new `GeneticSearchCV` with its own copy of the search
 space, including nested candidate values. The estimator, validation splitter
 and fitness function are kept by reference.
 
-The defaults are `population_size=8` and `generations=5`. Constraints and
-callbacks start empty. Building a search stores `random_state` (default
-`None`) without drawing random numbers, fitting models or scoring candidates.
+Constraints and callbacks start empty. Building a search stores `random_state`
+(default `None`) without drawing random numbers, fitting models or scoring
+candidates.
+
+## Set the population size and number of generations
+
+The defaults are `population_size=8` and `generations=5`. To change them,
+pass both values as positive integers by name.
+
+```python
+search = config.with_parameters(population_size=20, generations=10).build(random_state=42)
+```
+
+`with_parameters` updates and returns the same `SearchConfig`. The new values
+apply to subsequent builds and leave previously built searches unchanged.
