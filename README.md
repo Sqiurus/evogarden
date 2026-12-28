@@ -68,7 +68,7 @@ model.set_params(**individual)
 
 Building a search does not enumerate combinations. Each call to
 `individual()` samples one value per parameter. Set `random_state` when
-building the search to reproduce a sequence of samples and mutations.
+building the search to reproduce the sequence of samples and genetic operations.
 
 Each individual stores its DEAP fitness in a separate `.fitness` attribute,
 so `**individual` passes only estimator parameters. Its single score uses
@@ -113,15 +113,40 @@ model = MLPRegressor(**individual)
 | `Real(low, high)` | Float in the interval | Add Gaussian noise and reflect at the bounds. |
 | `LogReal(low, high)` | Positive float in the original units | Apply the Gaussian rule in natural log space and convert back. |
 
-Gaussian steps have a standard deviation of 10% of the interval width on
-the sampling scale. `mutate()` selects each parameter independently with probability
+EvoGarden uses DEAP's `mutFlipBit` for booleans and `mutGaussian` for real
+values. Gaussian steps have a standard deviation of 10% of the interval width
+on the sampling scale. `mutate()` selects each parameter independently with probability
 `indpb`, defaulting to `1 / len(individual)`. It updates the individual in
 place, invalidates its fitness if any value changed, and returns the DEAP
 tuple `(individual,)`.
 
-DEAP operators that use integer positions or slices, such as `cxTwoPoint`,
-cannot operate directly on these dictionaries. Use `search.operators.mutate`
-for mutation and choose crossover operators that work with parameter names.
+## Select parents and produce offspring
+
+Assign each individual a fitness before selection. This example uses
+illustrative scores in place of model evaluation.
+
+```python
+population = [search.genome.individual() for _ in range(4)]
+for individual, score in zip(population, [0.72, 0.85, 0.79, 0.81]):
+    individual.fitness.values = (score,)
+
+operators = search.operators
+parents = operators.select(population, k=2, tournsize=3)
+children = operators.reproduce(*parents, indpb=0.5)
+for child in children:
+    operators.mutate(child)
+```
+
+`select` uses DEAP's `selTournament` to run `k` tournaments.
+Each tournament draws `tournsize` candidates
+(default 3) with replacement and returns a reference to the one with the best
+DEAP fitness. The same parent can win twice.
+
+`reproduce` aligns both parents' values in search-space order and passes those
+lists to DEAP's `cxUniform`. Each pair of values swaps with probability `indpb`
+(default 0.5). EvoGarden returns two independent children and leaves both
+parents intact. Mutation is a separate step. Before the next selection,
+evaluate each child for which `child.fitness.valid` is false.
 
 ## Set the population size and number of generations
 
